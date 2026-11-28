@@ -96,8 +96,8 @@ def test_discovery_and_poll():
     assert ev(lua, "cap.switch.switch.on") is True
     assert ev(lua, "cap.audioVolume.volume") == 38
     assert ev(lua, "cap.audioMute.mute.unmuted") is True
-    # not paired: pairing was started in the background
-    assert len(g.SPAWNED) == 1
+    # not paired: pairing was started in the background; the first refresh also starts a scan for new TVs
+    assert len(g.SPAWNED) == 2
     lua.execute(b'SPAWNED[1]()')
     assert g.DEV.fields[b"token"] == b"tok1"
     # second discovery does not create another device
@@ -137,8 +137,8 @@ def test_tv_off_and_refused():
     g = lua.globals()
     n = len(g.SPAWNED)   # the first poll (setup) may already have asked for pairing
     lua.execute(b'TV.power = "off"; DRIVER.capability_handlers.refresh.refresh(DRV, DEV)')
-    assert ev(lua, "cap.switch.switch.off") is True and len(g.SPAWNED) == n
-    lua.execute(b'TV.power = "on"; TV.allowed = false; DRIVER.capability_handlers.refresh.refresh(DRV, DEV); SPAWNED[#SPAWNED]()')
+    assert ev(lua, "cap.switch.switch.off") is True and len(g.SPAWNED) == n + 1   # only the scan for new TVs
+    lua.execute(b'TV.power = "on"; TV.allowed = false; DRIVER.capability_handlers.refresh.refresh(DRV, DEV); for _, f in ipairs(SPAWNED) do f() end')
     assert g.DEV.fields[b"token"] is None
     assert any(b"refused" in (m or b"") for m in g.LOGS.values())
 
@@ -296,3 +296,15 @@ def test_standard_inputs_for_routines():
     names = lua.eval(b'DEV.events["cap.mediaInputSource.supportedInputSources"]')
     assert names is not None
     assert [names[i] for i in range(1, 6)] == [b"digitalTv", b"HDMI1", b"HDMI2", b"HDMI3", b"HDMI4"]
+
+
+def test_refresh_scans_for_new_tvs_once_in_five_minutes():
+    lua = setup()
+    g = lua.globals()
+    n = len(g.SPAWNED)
+    lua.execute(b'DRIVER.capability_handlers.refresh.refresh(DRV, DEV)')
+    assert len(g.SPAWNED) == n + 1
+    lua.execute(b'SPAWNED[#SPAWNED]()')
+    assert any(b"looking for new TVs" in (m or b"") for m in g.LOGS.values())
+    lua.execute(b'DRIVER.capability_handlers.refresh.refresh(DRV, DEV)')
+    assert len(g.SPAWNED) == n + 1

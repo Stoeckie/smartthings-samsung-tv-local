@@ -9,7 +9,7 @@ local api = require "tv_api"
 local proto = require "tv_proto"
 local emitq = require "emitq"  -- only changed values go to the hub (see emitq.lua)
 
-local BUILD = "2026-11-10a"
+local BUILD = "2026-11-28a"
 local PAIR_EVERY = 120
 local PAIR_TRIES = 5
 local REDISCOVER_EVERY = 300
@@ -464,6 +464,21 @@ local function discovery(driver, _opts, _should_continue)
   end
 end
 
+-- A refresh also looks for new TVs (at most once in 5 minutes). That is what "Scan nearby" in the app does, so a
+-- routine or the API can start it too (send refresh to any device of this driver).
+local last_scan = 0
+local function refresh_and_scan(driver, dev, cmd)
+  if os.time() - last_scan >= 300 then
+    last_scan = os.time()
+    cosock.spawn(function()
+      log.info("[tv] refresh: looking for new TVs")
+      local ok, err = pcall(discovery, driver, {}, function() return true end)
+      if not ok then log.warn("[tv] scan after refresh failed: " .. tostring(err)) end
+    end, "scan-after-refresh")
+  end
+  handle_refresh(driver, dev, cmd)
+end
+
 --- Source menu: KEY_SOURCE, shown as "Open" for a few seconds (the TV closes the menu itself)
 open_menu = function(_, dev)
   send_keys(dev, { "KEY_SOURCE" })
@@ -477,7 +492,7 @@ local driver = Driver("samsung-tv-local", {
   discovery = discovery,
   lifecycle_handlers = { init = device_init, added = device_init, infoChanged = info_changed, removed = device_removed },
   capability_handlers = {
-    [capabilities.refresh.ID] = { [capabilities.refresh.commands.refresh.NAME] = handle_refresh },
+    [capabilities.refresh.ID] = { [capabilities.refresh.commands.refresh.NAME] = refresh_and_scan },
     [switch.ID] = { [switch.commands.on.NAME] = turn_on, [switch.commands.off.NAME] = turn_off },
     [volume.ID] = {
       [volume.commands.setVolume.NAME] = set_volume,

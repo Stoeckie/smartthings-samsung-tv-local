@@ -45,3 +45,6 @@ The protocols are described by [samsung-tv-ws-api](https://github.com/xchwarze/s
 
 ## License
 Apache 2.0, see LICENSE. Not affiliated with Samsung.
+
+## Scan without the app (2026-11-28a)
+A **refresh** of any device of this driver also looks for new TVs, at most once in 5 minutes: the same search as *Add device > Scan nearby*. That way a routine or the SmartThings API can add a new device without opening the app. The first device still needs *Scan nearby* once.
